@@ -1,0 +1,151 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model access_grants {
+  id                 String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  medical_profile_id String           @db.Uuid
+  professional_id    String           @db.Uuid
+  reason             String
+  status             String           @default("active") @db.VarChar(20)
+  granted_at         DateTime?        @default(now()) @db.Timestamptz(6)
+  expires_at         DateTime         @db.Timestamptz(6)
+  revoked_at         DateTime?        @db.Timestamptz(6)
+  medical_profiles   medical_profiles @relation(fields: [medical_profile_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  professionals      professionals    @relation(fields: [professional_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  access_logs        access_logs[]
+
+  @@index([professional_id], map: "idx_access_grants_professional")
+  @@index([medical_profile_id], map: "idx_access_grants_profile")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model access_logs {
+  id                 String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  medical_profile_id String?           @db.Uuid
+  professional_id    String?           @db.Uuid
+  access_grant_id    String?           @db.Uuid
+  action             String            @db.VarChar(50)
+  outcome            String            @db.VarChar(20)
+  reason             String?
+  accessed_at        DateTime?         @default(now()) @db.Timestamptz(6)
+  access_grants      access_grants?    @relation(fields: [access_grant_id], references: [id], onUpdate: NoAction)
+  medical_profiles   medical_profiles? @relation(fields: [medical_profile_id], references: [id], onUpdate: NoAction)
+  professionals      professionals?    @relation(fields: [professional_id], references: [id], onUpdate: NoAction)
+
+  @@index([accessed_at], map: "idx_access_logs_date")
+  @@index([medical_profile_id], map: "idx_access_logs_profile")
+}
+
+model emergency_contacts {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String    @db.Uuid
+  first_name   String    @db.VarChar(100)
+  last_name    String    @db.VarChar(100)
+  phone        String    @db.VarChar(30)
+  relationship String?   @db.VarChar(100)
+  created_at   DateTime? @default(now()) @db.Timestamptz(6)
+  users        users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_emergency_contact_user")
+
+  @@index([user_id], map: "idx_emergency_contacts_user_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model invitations {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email       String    @db.VarChar(255)
+  role        String    @db.VarChar(30)
+  token_hash  String    @unique
+  invited_by  String?   @db.Uuid
+  expires_at  DateTime  @db.Timestamptz(6)
+  accepted_at DateTime? @db.Timestamptz(6)
+  created_at  DateTime? @default(now()) @db.Timestamptz(6)
+  users       users?    @relation(fields: [invited_by], references: [id], onUpdate: NoAction)
+
+  @@index([email], map: "idx_invitations_email")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model legal_representatives {
+  id                                                        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  representative_user_id                                    String    @db.Uuid
+  represented_user_id                                       String    @db.Uuid
+  relationship_type                                         String    @db.VarChar(30)
+  status                                                    String    @default("pending") @db.VarChar(20)
+  can_manage_profile                                        Boolean   @default(false)
+  can_manage_medical_info                                   Boolean   @default(false)
+  created_at                                                DateTime? @default(now()) @db.Timestamptz(6)
+  users_legal_representatives_representative_user_idTousers users     @relation("legal_representatives_representative_user_idTousers", fields: [representative_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_legal_representatives_represented_user_idTousers    users     @relation("legal_representatives_represented_user_idTousers", fields: [represented_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([representative_user_id, represented_user_id])
+  @@index([representative_user_id], map: "idx_representatives_user")
+  @@index([represented_user_id], map: "idx_represented_user")
+}
+
+model medical_profiles {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id            String          @unique @db.Uuid
+  birth_date         DateTime?       @db.Date
+  blood_type         String?         @db.VarChar(5)
+  allergies          String?
+  medications        String?
+  medical_conditions String?
+  medical_notes      String?
+  created_at         DateTime?       @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime?       @default(now()) @db.Timestamptz(6)
+  access_grants      access_grants[]
+  access_logs        access_logs[]
+  users              users           @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_medical_profile_user")
+  qr_codes           qr_codes[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model professionals {
+  id                  String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             String          @unique @db.Uuid
+  professional_number String?         @db.VarChar(100)
+  organization        String?         @db.VarChar(255)
+  verification_status String          @default("pending") @db.VarChar(30)
+  created_at          DateTime?       @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime?       @default(now()) @db.Timestamptz(6)
+  access_grants       access_grants[]
+  access_logs         access_logs[]
+  users               users           @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_professional_user")
+
+  @@index([verification_status], map: "idx_professionals_verification_status")
+}
+
+model qr_codes {
+  id                 String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  medical_profile_id String           @db.Uuid
+  token_hash         String           @unique
+  is_active          Boolean          @default(true)
+  expires_at         DateTime?        @db.Timestamptz(6)
+  created_at         DateTime?        @default(now()) @db.Timestamptz(6)
+  medical_profiles   medical_profiles @relation(fields: [medical_profile_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([medical_profile_id], map: "idx_qr_profile")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model users {
+  id                                                                        String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  first_name                                                                String                  @db.VarChar(100)
+  last_name                                                                 String                  @db.VarChar(100)
+  email                                                                     String                  @unique @db.VarChar(255)
+  password_hash                                                             String
+  role                                                                      String                  @default("user") @db.VarChar(30)
+  created_at                                                                DateTime?               @default(now()) @db.Timestamptz(6)
+  updated_at                                                                DateTime?               @default(now()) @db.Timestamptz(6)
+  emergency_contacts                                                        emergency_contacts[]
+  invitations                                                               invitations[]
+  legal_representatives_legal_representatives_representative_user_idTousers legal_representatives[] @relation("legal_representatives_representative_user_idTousers")
+  legal_representatives_legal_representatives_represented_user_idTousers    legal_representatives[] @relation("legal_representatives_represented_user_idTousers")
+  medical_profiles                                                          medical_profiles?
+  professionals                                                             professionals?
+}

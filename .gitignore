@@ -1,0 +1,24 @@
+# Dépendances
+node_modules/
+
+# Informations confidentielles
+.env
+.env.*
+!.env.example
+
+# Fichiers générés
+dist/
+build/
+
+# Logs
+*.log
+
+# Fichiers système
+.DS_Store
+Thumbs.db
+
+# Outils d'assistance IA
+.agents/
+.claude/
+.cursor/
+.devin/
