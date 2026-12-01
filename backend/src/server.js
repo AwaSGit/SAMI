@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const authorizeRoles = require("./middlewares/role.middleware");
 const authenticateToken = require("./middlewares/auth.middleware");
 const express = require("express");
@@ -181,6 +182,255 @@ app.post("/api/login", async (req, res) => {
 
     res.status(500).json({
       message: "Erreur serveur",
+    });
+  }
+});
+
+
+// Récupérer le dossier médical du patient connecté
+app.get("/api/medical-profile", authenticateToken, async (req, res) => {
+  try {
+    const profile = await prisma.medical_profiles.findUnique({
+      where: {
+        user_id: req.user.id,
+      },
+    });
+
+    if (!profile) {
+      return res.status(404).json({
+        message: "Aucun dossier médical trouvé",
+      });
+    }
+
+    res.json(profile);
+
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      message: "Erreur lors de la récupération du dossier médical",
+    });
+  }
+});
+
+// Créer ou modifier son dossier médical
+app.put("/api/medical-profile", authenticateToken, async (req, res) => {
+  try {
+    const {
+      blood_type,
+      allergies,
+      medications,
+      medical_conditions,
+      medical_notes
+    } = req.body;
+
+    const data = {
+      blood_type,
+      allergies,
+      medications,
+      medical_conditions,
+      medical_notes,
+      updated_at: new Date()
+    };
+
+    const profile = await prisma.medical_profiles.upsert({
+      where: {
+        user_id: req.user.id
+      },
+      update: data,
+      create: {
+        user_id: req.user.id,
+        ...data
+      }
+    });
+
+    res.status(200).json(profile);
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      message: "Erreur lors de l'enregistrement du dossier médical"
+    });
+  }
+});
+
+// Générer un QR code pour le patient connecté
+app.post("/api/qr-code", authenticateToken, async (req, res) => {
+  try {
+    const profile = await prisma.medical_profiles.findUnique({
+      where: {
+        user_id: req.user.id
+      }
+    });
+
+    if (!profile) {
+      return res.status(404).json({
+        message: "Créez d'abord votre dossier médical"
+      });
+    }
+
+    // Générer un identifiant sécurisé
+    const token = crypto.randomBytes(32).toString("hex");
+
+    // Hacher le token avant son stockage
+    const token_hash = crypto
+      .createHash("sha256")
+      .update(token)
+      .digest("hex");
+
+    await prisma.$transaction([
+      // Désactiver les anciens QR codes
+      prisma.qr_codes.updateMany({
+        where: {
+          medical_profile_id: profile.id,
+          is_active: true
+        },
+        data: {
+          is_active: false
+        }
+      }),
+
+      // Enregistrer le nouveau QR code
+      prisma.qr_codes.create({
+        data: {
+          medical_profile_id: profile.id,
+          token_hash,
+          is_active: true
+        }
+      })
+    ]);
+
+    res.status(201).json({
+      message: "QR code généré avec succès",
+      token
+    });
+
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      message: "Erreur lors de la génération du QR code"
+    });
+  }
+});
+
+// Scanner un QR code patient
+app.post("/api/scan", authenticateToken, async (req, res) => {
+  try {
+    const { token, reason } = req.body;
+
+    if (
+      typeof token !== "string" ||
+      !/^[a-f0-9]{64}$/.test(token) ||
+      typeof reason !== "string" ||
+      !reason.trim()
+    ) {
+      return res.status(400).json({
+        message: "QR code et motif obligatoires",
+      });
+    }
+
+    // Vérifier le professionnel
+    const professional = await prisma.professionals.findUnique({
+      where: { user_id: req.user.id },
+    });
+
+    if (
+      !professional ||
+      professional.verification_status !== "verified"
+    ) {
+      return res.status(403).json({
+        message: "Professionnel non autorisé",
+      });
+    }
+
+    // Rechercher le QR code
+    const token_hash = crypto
+      .createHash("sha256")
+      .update(token)
+      .digest("hex");
+
+    const qr = await prisma.qr_codes.findUnique({
+      where: { token_hash },
+    });
+
+    if (
+      !qr ||
+      !qr.is_active ||
+      (qr.expires_at && qr.expires_at <= new Date())
+    ) {
+      return res.status(404).json({
+        message: "QR code invalide ou expiré",
+      });
+    }
+
+    // Vérifier l'autorisation d'accès
+    const grant = await prisma.access_grants.findFirst({
+      where: {
+        medical_profile_id: qr.medical_profile_id,
+        professional_id: professional.id,
+        status: "active",
+        revoked_at: null,
+        expires_at: { gt: new Date() },
+      },
+    });
+
+    // Enregistrer les refus
+    if (!grant) {
+      await prisma.access_logs.create({
+        data: {
+          medical_profile_id: qr.medical_profile_id,
+          professional_id: professional.id,
+          action: "scan",
+          outcome: "denied",
+          reason: reason.trim(),
+        },
+      });
+
+      return res.status(403).json({
+        message: "Autorisation patient nécessaire",
+      });
+    }
+
+    // Récupérer la fiche médicale d'urgence
+    const profile = await prisma.medical_profiles.findUnique({
+      where: { id: qr.medical_profile_id },
+      select: {
+        blood_type: true,
+        allergies: true,
+        medications: true,
+        medical_conditions: true,
+        users: {
+          select: {
+            first_name: true,
+            last_name: true,
+          },
+        },
+      },
+    });
+
+    // Enregistrer la consultation
+    await prisma.access_logs.create({
+      data: {
+        medical_profile_id: qr.medical_profile_id,
+        professional_id: professional.id,
+        access_grant_id: grant.id,
+        action: "scan",
+        outcome: "success",
+        reason: reason.trim(),
+      },
+    });
+
+    res.status(200).json({
+      message: "Accès autorisé",
+      profile,
+    });
+
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      message: "Erreur lors du scan",
     });
   }
 });
