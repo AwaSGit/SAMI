@@ -30,7 +30,7 @@ Le serveur écoute sur `http://127.0.0.1:5000` par défaut. L’interface et l�
 
 ### HTTPS et déploiement
 
-Pour le mode HTTPS intégré, définissez `TLS_CERT` et `TLS_KEY` vers des certificats valides et `NODE_ENV=production`. Le serveur refuse le démarrage en production si ces certificats sont absents. Aucune infrastructure publique, configuration de certificats ou procédure de déploiement n’a été installée ou testée. Ne déployez pas avec des données médicales réelles avant une revue indépendante de sécurité, conformité, sauvegarde et restauration.
+Pour terminer TLS directement dans Node, définissez `TLS_CERT` et `TLS_KEY` vers des certificats valides et `NODE_ENV=production`. Derrière un proxy HTTPS de confiance (par exemple Render), définissez plutôt `TRUST_PROXY=1` et `HOST=0.0.0.0`; le proxy termine TLS et Express fait confiance à un seul saut. Aucune infrastructure publique ni procédure de déploiement n’a été configurée ou testée. Ne déployez pas avec des données médicales réelles avant une revue indépendante de sécurité, conformité, sauvegarde et restauration.
 
 ## Tests et limites connues
 

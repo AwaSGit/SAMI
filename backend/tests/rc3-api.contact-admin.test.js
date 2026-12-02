@@ -62,7 +62,11 @@ test("contact messages are stored and only admins can review or close them", asy
   };
   const app = express();
   app.use(express.json());
-  app.use("/api", createRc3Api(prisma, authMiddleware));
+  app.use("/api", createRc3Api(prisma, authMiddleware, {
+    resendApiKey: "",
+    resendFromEmail: "",
+    fetchImpl: async () => assert.fail("Resend ne doit pas être appelé sans configuration."),
+  }));
   const server = app.listen(0, "127.0.0.1");
 
   t.after(async () => {
@@ -92,7 +96,9 @@ test("contact messages are stored and only admins can review or close them", asy
     body: JSON.stringify({ message: "Demande de support" }),
   });
   assert.equal(submitResponse.status, 201);
-  assert.equal((await submitResponse.json()).ok, true);
+  const submitBody = await submitResponse.json();
+  assert.equal(submitBody.ok, true);
+  assert.equal(submitBody.emailReceipt, "not_configured");
 
   const forbiddenResponse = await fetch(`${base}/admin/messages`, {
     headers: { "x-test-user": member.id },
@@ -114,4 +120,72 @@ test("contact messages are stored and only admins can review or close them", asy
   });
   assert.equal(closeResponse.status, 200);
   assert.equal(messages[0].status, "closed");
+});
+
+test("contact receipt sends a generic Resend email and reports provider failure", async (t) => {
+  const member = {
+    id: crypto.randomUUID(),
+    email: "member@example.test",
+    role: "user",
+    professionals: null,
+    user_totp: null,
+  };
+  const messages = [];
+  const prisma = {
+    users: {
+      findUnique: async ({ where }) => where.id === member.id ? member : null,
+    },
+    contact_messages: {
+      create: async ({ data }) => {
+        const row = { id: crypto.randomUUID(), ...data };
+        messages.push(row);
+        return row;
+      },
+    },
+  };
+  const authMiddleware = (req, res, next) => {
+    req.user = { id: member.id };
+    return next();
+  };
+  let providerStatus = 200;
+  let sentEmail;
+  const fetchImpl = async (url, options) => {
+    assert.equal(url, "https://api.resend.com/emails");
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers.Authorization, "Bearer test-api-key");
+    sentEmail = JSON.parse(options.body);
+    return { ok: providerStatus === 200, status: providerStatus };
+  };
+  const app = express();
+  app.use(express.json());
+  app.use("/api", createRc3Api(prisma, authMiddleware, {
+    resendApiKey: "test-api-key",
+    resendFromEmail: "SAMI <noreply@example.test>",
+    fetchImpl,
+  }));
+  const server = app.listen(0, "127.0.0.1");
+
+  t.after(async () => {
+    await new Promise((resolve, reject) =>
+      server.close((error) => error ? reject(error) : resolve()));
+  });
+  await new Promise((resolve) => server.once("listening", resolve));
+  const url = `http://127.0.0.1:${server.address().port}/api/contact-admin`;
+  const submit = () => fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "Demande confidentielle de test" }),
+  });
+
+  const sentResponse = await submit();
+  assert.equal(sentResponse.status, 201);
+  assert.equal((await sentResponse.json()).emailReceipt, "sent");
+  assert.deepEqual(sentEmail.to, [member.email]);
+  assert.equal(sentEmail.text.includes("Demande confidentielle de test"), false);
+
+  providerStatus = 503;
+  const failedResponse = await submit();
+  assert.equal(failedResponse.status, 201);
+  assert.equal((await failedResponse.json()).emailReceipt, "failed");
+  assert.equal(messages.length, 2);
 });

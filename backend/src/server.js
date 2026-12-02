@@ -11,7 +11,10 @@ require("dotenv").config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const HOST = process.env.HOST || "127.0.0.1";
+const HOST = process.env.HOST ||
+  (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
+const trustProxy = process.env.TRUST_PROXY === "1";
+if (trustProxy) app.set("trust proxy", 1);
 const jwt = require("jsonwebtoken");
 const frontendPath = path.resolve(__dirname, "../../frontend");
 const createRc3Api = require("./rc3-api");
@@ -458,8 +461,8 @@ const tlsKey = process.env.TLS_KEY;
 if (!!tlsCert !== !!tlsKey) {
   throw new Error("TLS_CERT et TLS_KEY doivent être configurés ensemble.");
 }
-if (process.env.NODE_ENV === "production" && !tlsCert) {
-  throw new Error("TLS_CERT et TLS_KEY sont obligatoires en production.");
+if (process.env.NODE_ENV === "production" && !tlsCert && !trustProxy) {
+  throw new Error("En production, configurez TLS_CERT/TLS_KEY ou TRUST_PROXY=1 derrière un proxy HTTPS fiable.");
 }
 const server = tlsCert
   ? https.createServer({

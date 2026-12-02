@@ -30,6 +30,29 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const namePattern = /^[A-Za-z0-9_-]{43}$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+async function sendContactReceipt(to, { apiKey, from, fetchImpl }) {
+  if (!apiKey || !from) return "not_configured";
+  const response = await fetchImpl("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject: "Nous avons bien reçu votre message à SAMI",
+      text: "Bonjour,\n\nNous confirmons la réception de votre message à l’administration SAMI. Il a été enregistré et transmis à l’équipe.\n\nMerci,\nL’équipe SAMI",
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) {
+    console.error(`Échec Resend (HTTP ${response.status}).`);
+    return "failed";
+  }
+  return "sent";
+}
+
 function randomCode() {
   const pick = (alphabet) => alphabet[crypto.randomInt(alphabet.length)];
   return `${Array.from({ length: 4 }, () => pick(shortAlphabet)).join("")}-${Array.from({ length: 3 }, () => pick(digitAlphabet)).join("")}`;
@@ -270,8 +293,17 @@ function optionalAuth(req, res, next) {
   return authenticateToken(req, res, next);
 }
 
-module.exports = function createRc3Api(prisma, authMiddleware = authenticateToken) {
+module.exports = function createRc3Api(
+  prisma,
+  authMiddleware = authenticateToken,
+  options = {},
+) {
   const router = express.Router();
+  const emailOptions = {
+    apiKey: options.resendApiKey ?? process.env.RESEND_API_KEY,
+    from: options.resendFromEmail ?? process.env.RESEND_FROM_EMAIL,
+    fetchImpl: options.fetchImpl || globalThis.fetch,
+  };
   const asyncRoute = (handler) => (req, res, next) =>
     Promise.resolve(handler(req, res, next)).catch(next);
 
@@ -744,10 +776,22 @@ module.exports = function createRc3Api(prisma, authMiddleware = authenticateToke
       fail(400, "Écrivez un message de 1 à 2000 caractères, sans données médicales.");
     }
     const message = rawMessage.trim();
+    const account = await prisma.users.findUnique({
+      where: { id: req.user.id },
+      select: { email: true },
+    });
+    if (!account?.email) fail(500, "Adresse e-mail du compte indisponible.");
     const created = await prisma.contact_messages.create({
       data: { user_id: req.user.id, message },
     });
-    return res.status(201).json({ ok: true, id: created.id });
+    let emailReceipt;
+    try {
+      emailReceipt = await sendContactReceipt(account.email, emailOptions);
+    } catch (error) {
+      console.error("Échec de l’envoi de l’accusé Resend :", error.name);
+      emailReceipt = "failed";
+    }
+    return res.status(201).json({ ok: true, id: created.id, emailReceipt });
   }));
 
   router.get("/admin/messages", asyncRoute(async (req, res) => {

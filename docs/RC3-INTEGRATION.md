@@ -17,7 +17,9 @@ Les ajouts Prisma et leur migration SQL sont dans :
 
 Ces migrations sont additives et ne sont pas exécutées automatiquement. La migration RC3 ajoute des colonnes/tables et des index. La migration RC3.1 change le défaut du partage pour les nouveaux profils uniquement ; elle ne met pas à jour les profils existants. La migration RC3.2 ajoute uniquement le stockage des messages « Contacter l’administration ». Vérifiez si elles ont déjà été appliquées avant de les exécuter. Ne les lancez que sur une base de développement isolée et sauvegardée, jamais sur la base de l’équipe ou de production sans validation et procédure de restauration vérifiée.
 
-Le formulaire « Contacter l’administration » enregistre un message dans `contact_messages`, visible depuis le bouton « Messages de contact » de l’espace administrateur. Aucun courriel automatique n’est envoyé ; ne saisissez pas de données médicales dans ce formulaire.
+Le formulaire « Contacter l’administration » enregistre un message dans `contact_messages`, visible depuis le bouton « Messages de contact » de l’espace administrateur. Il peut envoyer à l’adresse du compte un accusé de réception générique via Resend ; le contenu du message n’est jamais inclus dans l’e-mail. Sans configuration valide, le message reste enregistré et l’interface indique que l’accusé n’a pas été envoyé. Ne saisissez pas de données médicales dans ce formulaire.
+
+Pour activer l’envoi, configurez `RESEND_API_KEY` et `RESEND_FROM_EMAIL` dans l’environnement local (`backend/.env`, non suivi par Git) ou dans les variables secrètes de l’hébergeur. `RESEND_FROM_EMAIL` doit utiliser un expéditeur vérifié dans Resend. Ne partagez et ne commitez jamais la clé API.
 
 Exemple PowerShell, après avoir configuré localement `DATABASE_URL` pour la base de développement visée :
 
@@ -71,6 +73,17 @@ Les identifiants de test doivent être fictifs. L’activation d’une carte pro
 
 ## HTTPS
 
-En local, les navigateurs acceptent généralement `localhost` pour la caméra. Pour un hébergement HTTPS, configurez `TLS_CERT`, `TLS_KEY` et `NODE_ENV=production` dans l’environnement d’exécution ; le serveur refuse de démarrer en mode production sans les deux certificats. Aucun certificat ni hébergement n’a été configuré ou publié dans le cadre de cette intégration.
+En local, les navigateurs acceptent généralement `localhost` pour la caméra. Le serveur peut terminer TLS directement avec `TLS_CERT` et `TLS_KEY`. Derrière un proxy HTTPS de confiance, configurez `NODE_ENV=production`, `HOST=0.0.0.0` et `TRUST_PROXY=1`; le proxy termine TLS et Express ne fait confiance qu’à un seul saut. N’activez `TRUST_PROXY=1` que lorsque l’accès public passe par ce proxy.
+
+### Démo gratuite Render + Neon
+
+Cette configuration est destinée à une démonstration avec des données fictives uniquement :
+
+- Render héberge le backend Express et sert aussi le frontend. Laissez le répertoire racine du dépôt (`.`) afin que `frontend/` soit accessible. Commandes : `cd backend && npm ci && npx prisma generate` pour le build, puis `cd backend && node src/server.js` pour le démarrage.
+- Dans Render, configurez `NODE_ENV=production`, `HOST=0.0.0.0`, `TRUST_PROXY=1`, une clé `JWT_SECRET` aléatoire et forte, l’URL `DATABASE_URL` de Neon, ainsi que `RESEND_API_KEY` et `RESEND_FROM_EMAIL` si l’accusé Resend est activé. Render fournit `PORT`. Ne configurez pas `TLS_CERT`/`TLS_KEY` pour le proxy Render.
+- Créez une base Neon distincte pour la démo. Ne réutilisez pas l’URL PostgreSQL locale ou celle de l’équipe. Le schéma de base et ses migrations n’ont pas encore été appliqués ni vérifiés sur Neon ; ne lancez aucune commande SQL avant d’avoir confirmé que la base visée est neuve et isolée.
+- Les services gratuits peuvent s’endormir et ralentir la première requête; le système de fichiers du service Render est éphémère. Neon Free conserve les données selon les limites de son offre, mais son calcul se met en veille. Cette configuration n’est pas adaptée à des données médicales réelles ni à un service avec disponibilité garantie.
+
+Aucun hébergement public n’a encore été créé. Les changements doivent être commités et publiés sur `integration-rc3` avant que Render puisse les déployer.
 
 RC3 est une version de recette, pas un service médical certifié. Ne l’utilisez pas avec des données de santé réelles avant les validations sécurité, légales, conformité, exploitation et sauvegarde nécessaires.
