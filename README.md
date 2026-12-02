@@ -1,56 +1,41 @@
-SAMI (Système d’Accès Médical Instantané) est une plateforme web qui facilite l'accès aux informations médicales essentielles en situation d'urgence grâce à un profil médical numérique sécurisé et un système d'identification par QR code.
+# SAMI
 
-Le projet vise à améliorer la prise en charge des personnes en situation d'urgence en facilitant l'accès des professionnels de santé autorisés aux informations nécessaires, tout en garantissant la confidentialité et la protection des données personnelles.
+SAMI facilite l’accès aux informations médicales essentielles en situation d’urgence. Le projet utilise Express, PostgreSQL, Prisma, JWT et bcrypt.
 
-**Technologies :** React, Vite, Node.js, Express, PostgreSQL et Prisma.
-# SAMI - Backend
+## Frontend RC3
 
-Système d'Accès Médical Instantané.
+Le frontend RC3 est dans [`frontend/`](./frontend/) et servi par l’unique backend Express existant. PostgreSQL reste la base de données ; il n’y a pas de serveur RC3 autonome à lancer.
 
-## Technologies
+Le backend intégré nécessite les migrations manuelles [`20261202_rc3_additive.sql`](./backend/migrations/20261202_rc3_additive.sql) puis [`20261202_rc31_share_default.sql`](./backend/migrations/20261202_rc31_share_default.sql). Elles n’ont pas été appliquées ici. La seconde change seulement la valeur par défaut des nouveaux profils ; elle ne modifie pas les profils existants. Testez-les sur une base PostgreSQL de développement sauvegardée, jamais sur la base de l’équipe sans validation préalable.
 
-- Node.js
-- Express.js
-- PostgreSQL
-- Prisma
-- JWT
-- bcrypt
+### Lancement local
 
-## Installation
+1. Configurez les variables du backend dans un fichier `.env` local, avec `DATABASE_URL` pointant vers une base PostgreSQL de développement et un `JWT_SECRET` robuste. Ne partagez et ne versionnez pas ces valeurs.
+2. Depuis PowerShell, appliquez la migration RC3 de base si elle n’a pas déjà été appliquée, puis la migration RC3.1, uniquement sur cette base de développement après vérification et sauvegarde :
 
-1. Cloner le dépôt GitHub.
-2. Ouvrir le dossier backend.
-3. Exécuter npm install.
-4. Créer une base PostgreSQL nommée SAMI.
-5. Importer le fichier database.sql avec psql.
-6. Copier .env.example vers .env.
-7. Configurer les identifiants PostgreSQL.
-8. Générer une clé secrète JWT personnelle.
-9. Exécuter npx prisma generate.
-10. Exécuter node src/server.js.
+   ```powershell
+   Set-Location .\backend
+   npx prisma db execute --file .\migrations\20261202_rc3_additive.sql
+   npx prisma db execute --file .\migrations\20261202_rc31_share_default.sql
+   ```
 
-## API
+3. Générez le client Prisma et démarrez l’API :
 
-Adresse : http://localhost:5000
+   ```powershell
+   npx prisma generate
+   node .\src\server.js
+   ```
 
-| Méthode | Route | Accès |
-|---|---|---|
-| GET | / | Public |
-| GET | /api/health | Public |
-| POST | /api/login | Public |
-| GET | /api/users | Admin |
-| POST | /api/users | Admin |
+Le serveur écoute sur `http://127.0.0.1:5000` par défaut. L’interface et l’API partagent la même origine.
 
-## Sécurité
+### HTTPS et déploiement
 
-- Mots de passe hachés avec bcrypt.
-- Authentification JWT.
-- Gestion des rôles et permissions.
-- Variables confidentielles exclues de Git.
+Pour le mode HTTPS intégré, définissez `TLS_CERT` et `TLS_KEY` vers des certificats valides et `NODE_ENV=production`. Le serveur refuse le démarrage en production si ces certificats sont absents. Aucune infrastructure publique, configuration de certificats ou procédure de déploiement n’a été installée ou testée. Ne déployez pas avec des données médicales réelles avant une revue indépendante de sécurité, conformité, sauvegarde et restauration.
 
-## État du projet
+## Tests et limites connues
 
-Prototype en cours de développement.
-Utiliser uniquement des données fictives.
-Les comptes de test ne sont pas inclus dans database.sql.
-L'initialisation du premier administrateur reste à documenter.
+- Les 2 tests du prototype autonome RC3 ont réussi avant le nettoyage, mais ils ne valident pas l’intégration Express/PostgreSQL et leur serveur SQLite n’est pas conservé.
+- Aucune migration n’a été exécutée sur une base. Les parcours intégrés nécessitent une base PostgreSQL de test et n’ont pas encore fait l’objet de tests d’intégration de bout en bout.
+- Les nouveaux dossiers activent le partage de la synthèse par défaut ; les profils déjà présents gardent leur réglage. Le patient peut désactiver le partage dans Confidentialité.
+- Le frontend ne présente pas les contrôles d’interface dont les routes backend ne sont pas prises en charge. La génération PDF et l’hébergement réel ne sont pas inclus.
+- Utilisez exclusivement des données fictives.

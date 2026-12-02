@@ -1,4 +1,7 @@
 const crypto = require("crypto");
+const fs = require("node:fs");
+const https = require("node:https");
+const path = require("node:path");
 const authorizeRoles = require("./middlewares/role.middleware");
 const authenticateToken = require("./middlewares/auth.middleware");
 const express = require("express");
@@ -8,18 +11,30 @@ require("dotenv").config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const HOST = process.env.HOST || "127.0.0.1";
 const jwt = require("jsonwebtoken");
+const frontendPath = path.resolve(__dirname, "../../frontend");
+const createRc3Api = require("./rc3-api");
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "3mb" }));
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Frame-Options", "DENY");
+  if (req.path.startsWith("/api/")) res.setHeader("Cache-Control", "no-store");
+  next();
+});
 
 // Accueil de l'API
 app.get("/", (req, res) => {
+  if (req.accepts("html")) return res.sendFile(path.join(frontendPath, "index.html"));
   res.json({
     message: "Bienvenue sur le serveur SAMI !",
     status: "En fonctionnement",
   });
 });
+app.get("/admin", (req, res) => res.sendFile(path.join(frontendPath, "index.html")));
 
 // Vérification de la connexion à PostgreSQL
 app.get("/api/health", async (req, res) => {
@@ -435,6 +450,24 @@ app.post("/api/scan", authenticateToken, async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Serveur SAMI démarré sur http://localhost:${PORT}`);
+app.use("/api", createRc3Api(prisma));
+app.use(express.static(frontendPath, { index: false }));
+
+const tlsCert = process.env.TLS_CERT;
+const tlsKey = process.env.TLS_KEY;
+if (!!tlsCert !== !!tlsKey) {
+  throw new Error("TLS_CERT et TLS_KEY doivent être configurés ensemble.");
+}
+if (process.env.NODE_ENV === "production" && !tlsCert) {
+  throw new Error("TLS_CERT et TLS_KEY sont obligatoires en production.");
+}
+const server = tlsCert
+  ? https.createServer({
+    cert: fs.readFileSync(tlsCert),
+    key: fs.readFileSync(tlsKey),
+  }, app)
+  : app;
+
+server.listen(PORT, HOST, () => {
+  console.log(`Serveur SAMI démarré sur ${tlsCert ? "https" : "http"}://${HOST}:${PORT}`);
 });
