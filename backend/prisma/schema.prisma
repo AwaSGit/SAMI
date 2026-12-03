@@ -96,6 +96,15 @@ model medical_profiles {
   medications        String?
   medical_conditions String?
   medical_notes      String?
+  identity_json      String?
+  medical_json       String?
+  contacts_json      String?
+  sami_id            String?         @unique @db.VarChar(12)
+  share_mode         String          @default("on") @db.VarChar(20)
+  share_until        DateTime?       @db.Timestamptz(6)
+  qr_hidden          Boolean         @default(false)
+  qr_version         Int             @default(1)
+  qr_rotated_at      DateTime?       @db.Timestamptz(6)
   created_at         DateTime?       @default(now()) @db.Timestamptz(6)
   updated_at         DateTime?       @default(now()) @db.Timestamptz(6)
   access_grants      access_grants[]
@@ -111,10 +120,23 @@ model professionals {
   professional_number String?         @db.VarChar(100)
   organization        String?         @db.VarChar(255)
   verification_status String          @default("pending") @db.VarChar(30)
+  professional_json  String?
+  public_id           String?         @unique @db.VarChar(20)
+  qr_token_hash       String?         @unique
+  qr_version          Int             @default(1)
+  qr_rotated_at       DateTime?       @db.Timestamptz(6)
+  card_enabled        Boolean         @default(true)
+  card_hidden         Boolean         @default(false)
+  verified_at         DateTime?       @db.Timestamptz(6)
+  review_checklist    String          @default("{}")
+  review_notes        String          @default("")
+  priority            String          @default("normal") @db.VarChar(20)
+  assigned_to         String?         @db.Uuid
   created_at          DateTime?       @default(now()) @db.Timestamptz(6)
   updated_at          DateTime?       @default(now()) @db.Timestamptz(6)
   access_grants       access_grants[]
   access_logs         access_logs[]
+  proofs              professional_proofs[]
   users               users           @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_professional_user")
 
   @@index([verification_status], map: "idx_professionals_verification_status")
@@ -148,4 +170,65 @@ model users {
   legal_representatives_legal_representatives_represented_user_idTousers    legal_representatives[] @relation("legal_representatives_represented_user_idTousers")
   medical_profiles                                                          medical_profiles?
   professionals                                                             professionals?
+  auth_sessions                                                             auth_sessions[]
+  contact_messages                                                         contact_messages[]
+  user_totp                                                                 user_totp?
+  user_recovery_codes                                                       user_recovery_codes[]
+}
+
+model auth_sessions {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id       String    @db.Uuid
+  jti           String    @unique @db.VarChar(64)
+  user_agent    String?   @db.VarChar(200)
+  mfa_verified  Boolean   @default(false)
+  expires_at    DateTime  @db.Timestamptz(6)
+  revoked_at    DateTime? @db.Timestamptz(6)
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  users         users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, expires_at])
+}
+
+model professional_proofs {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  professional_id String        @db.Uuid
+  filename        String        @db.VarChar(120)
+  mime            String        @db.VarChar(80)
+  content         Bytes
+  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  professionals   professionals @relation(fields: [professional_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([professional_id, created_at])
+}
+
+model user_totp {
+  user_id      String   @id @db.Uuid
+  secret       String
+  enabled      Boolean  @default(false)
+  last_counter BigInt   @default(-1)
+  users        users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model user_recovery_codes {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String   @db.Uuid
+  code_hash  String   @db.VarChar(64)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, code_hash])
+}
+
+model contact_messages {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String   @db.Uuid
+  message    String   @db.Text
+  status     String   @default("open") @db.VarChar(20)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @updatedAt @db.Timestamptz(6)
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([status, created_at], map: "idx_contact_messages_status_created")
+  @@index([user_id, created_at], map: "idx_contact_messages_user_created")
 }
