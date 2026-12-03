@@ -128,6 +128,8 @@ test("new patient profiles enable summary sharing without opt-in", async (t) => 
 
   assert.equal(profiles.length, 2);
   assert.deepEqual(profiles.map((profile) => profile.share_mode), ["on", "on"]);
+  assert.equal(profiles[0].blood_type, null);
+  assert.equal(JSON.parse(profiles[0].medical_json).blood, "Inconnu");
 
   const emptyPatient = {
     id: crypto.randomUUID(),
