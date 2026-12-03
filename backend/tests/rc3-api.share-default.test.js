@@ -31,6 +31,10 @@ function fakePrisma() {
     },
     medical_profiles: {
       create: async ({ data }) => {
+        // Match PostgreSQL varchar(5), so an unknown blood group cannot silently pass in mocks.
+        if (typeof data.blood_type === "string" && data.blood_type.length > 5) {
+          throw Object.assign(new Error("blood_type exceeds varchar(5)"), { code: "P2000" });
+        }
         const profile = {
           id: crypto.randomUUID(),
           ...data,
@@ -99,9 +103,9 @@ test("new patient profiles enable summary sharing without opt-in", async (t) => 
 
   const address = server.address();
   const base = `http://127.0.0.1:${address.port}/api/auth/register`;
-  for (const [email, share] of [
-    ["patient@example.test", undefined],
-    ["legacy-form@example.test", false],
+  for (const [email, share, blood] of [
+    ["patient@example.test", undefined, undefined],
+    ["legacy-form@example.test", false, "Inconnu"],
   ]) {
     const body = {
       role: "patient",
@@ -111,7 +115,7 @@ test("new patient profiles enable summary sharing without opt-in", async (t) => 
       password: "mot-de-passe-test-123",
       accept: true,
       identity: { first: "Camille", last: "Test", birth: "1992-03-14", kind: "self" },
-      medical: {},
+      medical: blood === undefined ? {} : { blood },
       contacts: [],
     };
     if (share !== undefined) body.share = share;
@@ -128,6 +132,8 @@ test("new patient profiles enable summary sharing without opt-in", async (t) => 
 
   assert.equal(profiles.length, 2);
   assert.deepEqual(profiles.map((profile) => profile.share_mode), ["on", "on"]);
+  assert.deepEqual(profiles.map((profile) => profile.blood_type), [null, null]);
+  assert.deepEqual(profiles.map((profile) => JSON.parse(profile.medical_json).blood), ["Inconnu", "Inconnu"]);
 
   const emptyPatient = {
     id: crypto.randomUUID(),
@@ -160,6 +166,22 @@ test("new patient profiles enable summary sharing without opt-in", async (t) => 
   assert.equal(profileResponse.status, 201);
   assert.equal((await profileResponse.json()).shareMode, "on");
   assert.equal(profiles[2].share_mode, "on");
+  assert.equal(profiles[2].blood_type, null);
+  assert.equal((JSON.parse(profiles[2].medical_json)).blood, "Inconnu");
+
+  const known = await fetch(base, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      role: "patient", first: "Camille", last: "Test", email: "known-blood@example.test",
+      password: "mot-de-passe-test-123", accept: true,
+      identity: { first: "Camille", last: "Test", birth: "1992-03-14", kind: "self" },
+      medical: { blood: "AB+" }, contacts: [],
+    }),
+  });
+  assert.equal(known.status, 201);
+  assert.equal(profiles[3].blood_type, "AB+");
+  assert.equal(JSON.parse(profiles[3].medical_json).blood, "AB+");
 });
 
 test("admin queue loads for an administrator", async (t) => {

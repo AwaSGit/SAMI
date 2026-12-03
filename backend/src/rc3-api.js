@@ -412,7 +412,8 @@ module.exports = function createRc3Api(
     const now = new Date();
     const data = {
       birth_date: identity.birth ? new Date(`${identity.birth}T00:00:00.000Z`) : null,
-      blood_type: medical.blood,
+      // PostgreSQL blood_type is nullable varchar(5); keep the full UI value in medical_json.
+      blood_type: medical.blood === "Inconnu" ? null : medical.blood,
       allergies: JSON.stringify(medical.allergies),
       medications: JSON.stringify(medical.medications),
       medical_conditions: JSON.stringify(medical.conditions),
