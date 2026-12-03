@@ -1416,6 +1416,9 @@ module.exports = function createRc3Api(
     return res.json({ ok: true });
   }));
 
+  // RC3.3A: routes administratives en lecture seule après auth et MFA.
+  require("./admin-readonly")(router, prisma, { asyncRoute, accountFor, sessionFor });
+
   router.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
     const status = Number.isInteger(error.status) ? error.status : 500;
