@@ -1239,12 +1239,13 @@ module.exports = function createRc3Api(
       });
     }
     if (!profile) fail(404, "Carte médicale introuvable ou révoquée.");
-    const grant = await activeGrant(profile.id, professional.id);
-    if (!profileAllowed(profile) || !grant) {
+    // Emergency summary: verified professional + active patient sharing + reason.
+    // Named grants remain mandatory only for /rescue/details.
+    if (!profileAllowed(profile)) {
       await logAccess(profile, professional.id, "scan", "denied", purpose);
-      fail(403, "Partage actif et autorisation nominative du patient requis.");
+      fail(403, "Le patient a désactivé son partage ou sa durée temporaire a expiré.");
     }
-    await logAccess(profile, professional.id, "scan", "success", purpose, grant.id);
+    await logAccess(profile, professional.id, "scan", "success", purpose);
     const result = await profileResponse(profile);
     result.identity = {
       first: result.identity.first,
