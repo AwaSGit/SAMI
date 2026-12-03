@@ -20,3 +20,7 @@ body{overflow-x:hidden}.page-body{padding-top:32px}.auth-shell{min-height:100vh;
 :focus-visible{outline:3px solid #087e83;outline-offset:3px}details summary{cursor:pointer;color:#087e83;font-weight:600}small{overflow-wrap:anywhere}.account-row details{margin-top:.5rem}.metric-row{grid-template-columns:minmax(90px,1fr) minmax(0,2fr) 40px}.utility-links .btn{white-space:normal}@media print{.medical-card-name,.page-intro,.utility-links,.qr-card .status-pill{display:none!important}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}} 
 
 .file-limit{color:#526477;font-size:.81rem;font-weight:500;line-height:1.45}.file-error{color:#a62332;font-size:.82rem;font-weight:600;line-height:1.5}.file-error:empty{display:none}input[type=file]:invalid:not(:focus){border-color:#b92936}
+
+/* RC3.3A: accessible navigation on narrow screens, administration only. */
+.bottom-nav:has([data-action="go:admin-accounts"]){justify-content:flex-start;overflow-x:auto;gap:4px}.bottom-nav:has([data-action="go:admin-accounts"]) button{flex:0 0 84px;min-width:84px;font-size:10px}.bottom-nav:has([data-action="go:admin-accounts"]) button span{white-space:normal;text-align:center}
+@media print{.shell:has([data-action="go:admin-accounts"]) .mobile-header,.shell:has([data-action="go:admin-accounts"]) .utility-links,.shell:has([data-action="go:admin-accounts"]) .page-body form{display:none!important}.metric-row{break-inside:avoid}}
