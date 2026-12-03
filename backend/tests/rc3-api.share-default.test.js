@@ -13,6 +13,8 @@ function fakePrisma() {
   const qrCodes = [];
   const sessions = [];
   const contacts = [];
+  const professionals = [];
+  const accessLogs = [];
 
   const prisma = {
     users: {
@@ -43,7 +45,10 @@ function fakePrisma() {
       findUnique: async ({ where }) =>
         profiles.find((profile) =>
           (where.id && profile.id === where.id) ||
-          (where.user_id && profile.user_id === where.user_id)) || null,
+          (where.user_id && profile.user_id === where.user_id) ||
+          (where.sami_id && profile.sami_id === where.sami_id)) || null,
+      findFirst: async ({ where }) =>
+        profiles.find((profile) => profile.id === where.id) || null,
     },
     qr_codes: {
       findUnique: async ({ where }) =>
@@ -72,12 +77,23 @@ function fakePrisma() {
         sessions.find((session) => session.jti === where.jti) || null,
     },
     professionals: {
-      findMany: async () => [],
+      findMany: async () => professionals,
+      findUnique: async ({ where }) =>
+        professionals.find((professional) => professional.user_id === where.user_id) || null,
+    },
+    access_grants: {
+      findFirst: async () => null,
+    },
+    access_logs: {
+      create: async ({ data }) => {
+        accessLogs.push(data);
+        return data;
+      },
     },
     $transaction: async (operation) => operation(prisma),
   };
 
-  return { prisma, profiles, sessions, users };
+  return { prisma, profiles, sessions, users, professionals, accessLogs };
 }
 
 test("new patient profiles enable summary sharing without opt-in", async (t) => {
@@ -221,4 +237,121 @@ test("admin queue loads for an administrator", async (t) => {
 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), []);
+});
+
+test("active sharing allows a validated professional to read the emergency summary, not full details", async (t) => {
+  const previousSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = crypto.randomBytes(32).toString("hex");
+  const { prisma, profiles, users, professionals, accessLogs, sessions } = fakePrisma();
+  const professionalUser = {
+    id: crypto.randomUUID(),
+    first_name: "Pro",
+    last_name: "Test",
+    email: "pro@example.test",
+    role: "professional",
+    professionals: null,
+    user_totp: { enabled: true },
+  };
+  const professional = {
+    id: crypto.randomUUID(),
+    user_id: professionalUser.id,
+    public_id: "PRO-ABCD-234",
+    verification_status: "verified",
+  };
+  const patientUser = {
+    id: crypto.randomUUID(),
+    first_name: "Patient",
+    last_name: "Test",
+    email: "patient@example.test",
+    role: "user",
+  };
+  const profile = {
+    id: crypto.randomUUID(),
+    user_id: patientUser.id,
+    sami_id: "ABCD-234",
+    share_mode: "on",
+    qr_version: 1,
+    identity_json: JSON.stringify({
+      first: "Patient",
+      last: "Test",
+      birth: "1990-01-01",
+      language: "Français",
+    }),
+    medical_json: JSON.stringify({
+      blood: "A+",
+      bloodSource: "Document disponible",
+      allergyStatus: "known",
+      allergies: [{ substance: "test", reaction: "test" }],
+      conditions: [{ name: "test" }],
+      medications: [{ name: "test" }],
+      implants: [],
+      emergency: "test",
+      accessibility: "",
+      doctor: "",
+      doctorPhone: "",
+      notes: "Détail réservé",
+    }),
+    contacts_json: "[]",
+    blood_type: "A+",
+    users: patientUser,
+  };
+  users.push(professionalUser, patientUser);
+  professionals.push(professional);
+  profiles.push(profile);
+  const jti = crypto.randomBytes(24).toString("base64url");
+  sessions.push({
+    jti,
+    mfa_verified: true,
+    expires_at: new Date(Date.now() + 60_000),
+    revoked_at: null,
+  });
+
+  const app = express();
+  app.use(express.json());
+  app.use("/api", createRc3Api(prisma, (req, res, next) => {
+    req.user = { id: professionalUser.id, role: "professional", jti };
+    next();
+  }));
+  const server = app.listen(0, "127.0.0.1");
+
+  t.after(async () => {
+    await new Promise((resolve, reject) =>
+      server.close((error) => error ? reject(error) : resolve()));
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+  await new Promise((resolve) => server.once("listening", resolve));
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+
+  const summaryResponse = await fetch(`${base}/rescue/lookup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: profile.sami_id, purpose: "Consultation autorisée" }),
+  });
+  const summary = await summaryResponse.json();
+  assert.equal(summaryResponse.status, 200, JSON.stringify(summary));
+  assert.equal(summary.medical.blood, "A+");
+  assert.equal(summary.medical.notes, undefined);
+  assert.equal(accessLogs[0].outcome, "success");
+  assert.equal(accessLogs[0].access_grant_id, null);
+
+  const detailsResponse = await fetch(`${base}/rescue/details`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      profileId: profile.id,
+      purpose: "Consultation autorisée",
+    }),
+  });
+  assert.equal(detailsResponse.status, 403);
+  assert.equal((await detailsResponse.json()).error, "Autorisation nominative active requise.");
+
+  profile.share_mode = "off";
+  const disabledResponse = await fetch(`${base}/rescue/lookup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: profile.sami_id, purpose: "Consultation autorisée" }),
+  });
+  assert.equal(disabledResponse.status, 403);
+  assert.equal((await disabledResponse.json()).error, "Le partage de ce dossier est désactivé.");
 });

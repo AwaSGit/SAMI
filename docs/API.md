@@ -30,7 +30,8 @@ Base : `/api`, JSON. Cookies HttpOnly, SameSite Strict (Secure en production). L
 | GET / PATCH | /professional/card | Pro : `hidden`, `enabled`, `rotate`, `photo` (objet fichier ou null) |
 | GET | /professional/card/qr | Pro validé, carte active : SVG QR |
 | GET | /verify/:token | Public : identité professionnelle validée uniquement |
-| POST | /rescue/lookup | Pro validé : `code`, `purpose`, partage patient actif |
+| POST | /rescue/lookup | Pro validé avec MFA : `code`, `purpose`, partage patient actif ; synthèse d'urgence |
+| POST | /rescue/details | Pro validé avec MFA : `profileId`, `purpose`, autorisation nominative active ; dossier complet |
 | GET | /professional/history | Pro : journal d'accès sans données médicales |
 | GET | /notifications | Session : notifications internes |
 | POST | /contact-admin | Session : `message` |
